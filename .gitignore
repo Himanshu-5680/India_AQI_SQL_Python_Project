@@ -1,0 +1,10 @@
+data/*.csv
+data/*.db
+*.db
+*.sqlite
+*.sqlite3
+__pycache__/
+.ipynb_checkpoints/
+.env
+!data/.gitkeep
+!visuals/.gitkeep

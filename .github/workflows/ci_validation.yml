@@ -1,0 +1,42 @@
+name: SQL & Python Project CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate SQL Scripts & Notebooks
+        shell: python
+        run: |
+          import glob, json, sys
+          sql_files = sorted(glob.glob("mysql_scripts/*.sql"))
+          print(f"Found {len(sql_files)} SQL script files.")
+          for f in sql_files:
+              content = open(f, encoding="utf-8").read().strip()
+              if not content:
+                  print(f"[PENDING] {f} (starter file)")
+              else:
+                  if "TRUNCATE TABLE" in content.upper() and "IMMEDIATE" in content.upper():
+                      print(f"[ERROR] DB2 keyword IMMEDIATE found in {f}")
+                      sys.exit(1)
+                  print(f"[OK] {f} ({len(content.splitlines())} lines)")
+          for nb in sorted(glob.glob("notebooks/*.ipynb")):
+              content = open(nb, encoding="utf-8").read().strip()
+              if not content:
+                  print(f"[PENDING] {nb} (starter notebook)")
+              else:
+                  json.loads(content)
+                  print(f"[OK] {nb} valid notebook JSON")
