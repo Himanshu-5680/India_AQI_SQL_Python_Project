@@ -1,0 +1,94 @@
+name: Auto-Update Roadmap Achievements & Issues
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  update-roadmap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update Achievements & Manage Issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, re, subprocess
+
+          phases = [
+              ("Phase 1-2", "Phase 1-2: Schema & Bulk Load (01_schema_and_load.sql)", "mysql_scripts/01_schema_and_load.sql"),
+              ("Phase 3-4", "Phase 3-4: Cleaning & EDA (02_cleaning_and_eda.sql)", "mysql_scripts/02_cleaning_and_eda.sql"),
+              ("Phase 5A", "Phase 5A: Joins & Views (03_joins_and_views.sql)", "mysql_scripts/03_joins_and_views.sql"),
+              ("Phase 5B", "Phase 5B: Stored Procedures (04_stored_procedures.sql)", "mysql_scripts/04_stored_procedures.sql"),
+              ("Phase 5C", "Phase 5C: ACID Transactions (05_acid_transactions.sql)", "mysql_scripts/05_acid_transactions.sql"),
+              ("Phase 6", "Phase 6: SQLite & Python Analysis (06_sqlite_python_analysis.ipynb)", "notebooks/06_sqlite_python_analysis.ipynb"),
+          ]
+          ranks = [
+              ("Initialized", "6E7681"),
+              ("Schema_Architect", "0969DA"),
+              ("Data_Detective", "1F6FEB"),
+              ("View_Builder", "8250DF"),
+              ("Automation_Pro", "BF8700"),
+              ("ACID_Guardian", "E16F24"),
+              ("Production_Master", "2EA44F"),
+          ]
+          DONE = "\U0001F3C6 ![Achieved](https://img.shields.io/badge/ACHIEVED-Shipped-2EA44F?style=flat-square)"
+          ACTIVE = "\U0001F525 ![Active](https://img.shields.io/badge/IN_PROGRESS-Active-D29922?style=flat-square)"
+          LOCKED = "\U0001F512 ![Locked](https://img.shields.io/badge/LOCKED-Upcoming-6E7681?style=flat-square)"
+
+          def get_issues(state):
+              r = subprocess.run(["gh", "issue", "list", "--state", state, "--limit", "100", "--json", "number,title"], capture_output=True, text=True)
+              return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else []
+
+          all_issues = get_issues("all")
+          for ph, title, p in phases:
+              if not any(i["title"].startswith(ph) for i in all_issues):
+                  subprocess.run(["gh", "issue", "create", "--title", title, "--body", f"Milestone tracking issue for {title}. Auto-closes when `{p}` is merged into main."], check=False)
+
+          open_issues = get_issues("open")
+
+          with open("README.md", "r", encoding="utf-8") as f:
+              txt = f.read()
+
+          done, act = 0, False
+          for ph, title, p in phases:
+              if os.path.isfile(p) and os.path.getsize(p) > 0:
+                  st = DONE; done += 1
+                  for i in open_issues:
+                      if i["title"].startswith(ph):
+                          subprocess.run(["gh", "issue", "close", str(i["number"]), "--comment", f"\U0001F3C6 Achievement Unlocked! `{p}` merged. Auto-closed."], check=False)
+              elif not act:
+                  st = ACTIVE; act = True
+              else:
+                  st = LOCKED
+              pat = rf"(\|\s*\*\*{re.escape(ph)}\*\*\s*\|\s*`{re.escape(p)}`\s*\|[^|]+\|\s*)[^|\r\n]+(\|)"
+              txt = re.sub(pat, lambda m, s=st: f"{m.group(1)}{s} {m.group(2)}", txt)
+
+          tot = len(phases); pct = int((done / tot) * 100); rn, rc = ranks[done]
+          bar = ("\U0001F7E9" * done) + ("\u2B1C" * (tot - done))
+          blk = f"<!-- ACHIEVEMENT-START -->\n![Progress](https://img.shields.io/badge/Progress-{pct}%25_Unlocked-2EA44F?style=for-the-badge) ![Rank](https://img.shields.io/badge/Rank-{rn}-{rc}?style=for-the-badge)\n\n**Milestone Tracker:** {bar} **({done}/{tot} Phases Unlocked)**\n<!-- ACHIEVEMENT-END -->"
+          if "<!-- ACHIEVEMENT-START -->" in txt and "<!-- ACHIEVEMENT-END -->" in txt:
+              txt = re.sub(r"<!-- ACHIEVEMENT-START -->.*?<!-- ACHIEVEMENT-END -->", lambda _: blk, txt, flags=re.DOTALL)
+          else:
+              txt = txt.replace("## Project Architecture & Roadmap", "## Project Architecture & Roadmap\n\n" + blk, 1)
+          if done == tot:
+              txt = txt.replace("Project_Status-In_Progress-2EA44F", "Project_Status-Completed-2EA44F")
+
+          with open("README.md", "w", encoding="utf-8") as f:
+              f.write(txt)
+          EOF
+      - name: Commit & Push README
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git diff --staged --quiet || (git commit -m "docs: update roadmap achievements [skip ci]" && git push)
